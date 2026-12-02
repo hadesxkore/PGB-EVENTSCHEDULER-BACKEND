@@ -1267,6 +1267,64 @@ router.post('/:eventId/add-department', authenticateToken, async (req: Request, 
           }
 });
 
+// PATCH /api/events/:id/proceed - Requestor confirms they intend to proceed with the event.
+// Compliance/notification only: this does NOT approve or confirm the event.
+router.patch('/:id/proceed', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const user = (req as any).user;
+    const event = await Event.findById(id);
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' });
+    }
+
+    const isOwner = user?._id && event.createdBy && event.createdBy.toString() === user._id.toString();
+    if (!isOwner) {
+      return res.status(403).json({ success: false, message: 'You can only confirm your own events' });
+    }
+
+    if (!['submitted', 'approved'].includes(String(event.status))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only submitted or approved events can be marked as proceeding'
+      });
+    }
+
+    if (event.proceedConfirmed) {
+      return res.status(200).json({ success: true, message: 'Already confirmed', data: event });
+    }
+
+    event.proceedConfirmed = true;
+    event.proceedConfirmedAt = new Date();
+    await event.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('event-updated', {
+        eventId: event._id,
+        eventTitle: event.eventTitle,
+        action: 'proceed-confirmed'
+      });
+      io.emit('new-notification', {
+        type: 'event_proceed_confirmed',
+        eventId: event._id,
+        eventTitle: event.eventTitle,
+        message: `${user.name || user.username || 'A user'} confirmed they will proceed with "${event.eventTitle}"`,
+        timestamp: Date.now()
+      });
+    }
+
+    res.status(200).json({ success: true, message: 'Proceed confirmed', data: event });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to confirm proceed',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
 // PATCH /api/events/:id/status - Update event status (Admin only - Approve/Reject)
 router.patch('/:id/status', authenticateToken, async (req: Request, res: Response) => {
   try {

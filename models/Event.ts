@@ -106,6 +106,9 @@ export interface IEvent extends Document {
   approvedAt?: Date;
   approvedBy?: mongoose.Types.ObjectId;
   autoApproved?: boolean;
+  proceedConfirmed?: boolean; // User confirmed intent to proceed (compliance only, NOT an approval)
+  proceedConfirmedAt?: Date;
+  autoCancelledForNoProceed?: boolean; // Cancelled by system because user never confirmed
   autoApprovedByBAC?: boolean; // Flag to indicate event was auto-approved by BAC
   usedAutoSuggest?: boolean; // Whether the user used the Auto Suggest feature when selecting a location
 
@@ -331,6 +334,18 @@ const EventSchema: Schema = new Schema({
     default: undefined
   },
   autoApproved: {
+    type: Boolean,
+    default: false
+  },
+  proceedConfirmed: {
+    type: Boolean,
+    default: false
+  },
+  proceedConfirmedAt: {
+    type: Date,
+    default: undefined
+  },
+  autoCancelledForNoProceed: {
     type: Boolean,
     default: false
   },

@@ -179,6 +179,74 @@ const autoApproveUrgentEvents = async (io: any) => {
   }
 };
 
+// Auto-cancel events whose requestor never confirmed "Proceed" by 1 day before the event.
+const autoCancelUnconfirmedEvents = async (io: any) => {
+  try {
+    const nowManila = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+    const todayMidnight = new Date(nowManila);
+    todayMidnight.setHours(0, 0, 0, 0);
+
+    // Candidates: not confirmed, still active, starting within the next day
+    const cutoff = new Date(todayMidnight);
+    cutoff.setDate(cutoff.getDate() + 2); // start <= tomorrow (end of day)
+
+    const candidates = await Event.find({
+      status: { $in: ['submitted', 'approved'] },
+      proceedConfirmed: { $ne: true },
+      startDate: { $lt: cutoff }
+    });
+
+    let cancelledCount = 0;
+
+    for (const event of candidates) {
+      try {
+        const startManila = new Date(
+          new Date(event.startDate).toLocaleString('en-US', { timeZone: 'Asia/Manila' })
+        );
+        startManila.setHours(0, 0, 0, 0);
+        const diffDays = Math.round((startManila.getTime() - todayMidnight.getTime()) / 86400000);
+
+        // Only on the day before the event (or tomorrow's events); never touch events already started
+        if (diffDays < 1 || diffDays > 1) continue;
+
+        // Don't cancel events requested less than 24h ago - user had no chance to confirm
+        const submittedAt = (event as any).submittedAt || (event as any).createdAt;
+        if (submittedAt && Date.now() - new Date(submittedAt).getTime() < 24 * 60 * 60 * 1000) continue;
+
+        event.status = 'cancelled';
+        (event as any).reason = 'Automatically cancelled: requestor did not confirm to proceed with the event.';
+        (event as any).cancelledAt = new Date();
+        (event as any).autoCancelledForNoProceed = true;
+        await event.save();
+        cancelledCount++;
+
+        console.log(`🚫 Auto-cancelled (no proceed confirmation): "${event.eventTitle}"`);
+
+        if (io) {
+          io.emit('event-status-updated', {
+            eventId: event._id,
+            eventTitle: event.eventTitle,
+            status: 'cancelled',
+            autoCancelled: true
+          });
+          io.emit('event-updated', {
+            eventId: event._id,
+            eventTitle: event.eventTitle,
+            action: 'auto-cancelled-no-proceed'
+          });
+        }
+      } catch (err) {
+        console.error(`❌ Failed to auto-cancel event ${event._id}:`, err);
+      }
+    }
+
+    return { success: true, cancelledCount };
+  } catch (error) {
+    console.error('❌ Auto-cancel scheduler error:', error);
+    return { success: false, cancelledCount: 0, error };
+  }
+};
+
 // Schedule cleanup to run daily at midnight (00:00)
 export const startScheduler = (io?: any) => {
   console.log('🕐 Starting automated scheduler...');
@@ -231,6 +299,14 @@ export const startScheduler = (io?: any) => {
   // Auto-approve urgent submitted events every minute
   cron.schedule('* * * * *', async () => {
     await autoApproveUrgentEvents(io);
+  }, {
+    scheduled: true,
+    timezone: "Asia/Manila"
+  });
+
+  // Auto-cancel events with no "Proceed" confirmation 1 day before the event (hourly)
+  cron.schedule('0 * * * *', async () => {
+    await autoCancelUnconfirmedEvents(io);
   }, {
     scheduled: true,
     timezone: "Asia/Manila"
