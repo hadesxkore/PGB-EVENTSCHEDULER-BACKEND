@@ -2421,7 +2421,7 @@ router.delete('/:id', authenticateToken, async (req: Request, res: Response) => 
     }
 
     // Check if user owns the event or is admin/superadmin
-    if (event.createdBy.toString() !== userId && userRole !== 'admin' && userRole !== 'superadmin') {
+    if (event.createdBy.toString() !== String(userId) && userRole !== 'admin' && userRole !== 'superadmin') {
       return res.status(403).json({
         success: false,
         message: 'Access denied. You can only delete your own events.'
