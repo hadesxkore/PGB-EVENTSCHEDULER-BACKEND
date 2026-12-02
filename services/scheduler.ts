@@ -190,10 +190,15 @@ const autoCancelUnconfirmedEvents = async (io: any) => {
     const cutoff = new Date(todayMidnight);
     cutoff.setDate(cutoff.getDate() + 2); // start <= tomorrow (end of day)
 
+    // Only events created on/after the rollout date are subject to this rule.
+    // Everything submitted before Dec 2, 2026 (Manila) is never auto-cancelled.
+    const PROCEED_RULE_START = new Date('2026-12-02T00:00:00+08:00');
+
     const candidates = await Event.find({
       status: { $in: ['submitted', 'approved'] },
       proceedConfirmed: { $ne: true },
-      startDate: { $lt: cutoff }
+      startDate: { $lt: cutoff },
+      createdAt: { $gte: PROCEED_RULE_START }
     });
 
     let cancelledCount = 0;

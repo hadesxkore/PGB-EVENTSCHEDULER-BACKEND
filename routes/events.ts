@@ -1291,6 +1291,14 @@ router.patch('/:id/proceed', authenticateToken, async (req: Request, res: Respon
       });
     }
 
+    // Events created before the rollout date are not part of this workflow
+    if (new Date((event as any).createdAt) < new Date('2026-12-02T00:00:00+08:00')) {
+      return res.status(400).json({
+        success: false,
+        message: 'This event is not subject to the proceed confirmation'
+      });
+    }
+
     if (event.proceedConfirmed) {
       return res.status(200).json({ success: true, message: 'Already confirmed', data: event });
     }
